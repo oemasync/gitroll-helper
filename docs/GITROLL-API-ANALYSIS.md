@@ -11,6 +11,7 @@ GitRoll is a code quality analysis platform (built on SonarQube-style metrics) t
 GitRoll uses **Firebase Authentication** with GitHub OAuth as the provider.
 
 ### Auth Flow
+
 1. User signs in via GitHub OAuth
 2. Firebase returns a JWT `idToken`
 3. Token is passed implicitly via browser session cookies (no explicit `Authorization` header needed for the GitRoll API itself)
@@ -21,6 +22,7 @@ GitRoll uses **Firebase Authentication** with GitHub OAuth as the provider.
    ```
 
 ### Key Auth Fields
+
 - **Firebase Project**: `gitroll`
 - **API Key**: `<firebase_api_key>`
 - **Tenant ID**: `ind-users-yrz2c` (for individual users)
@@ -33,6 +35,7 @@ GitRoll uses **Firebase Authentication** with GitHub OAuth as the provider.
 ## API Endpoints
 
 ### Base URL
+
 ```
 https://gitroll.io/api
 ```
@@ -44,6 +47,7 @@ GET /api/reg-ind-users/profile/{userId}/ranking
 ```
 
 **Response:**
+
 ```json
 {
   "time": 1774210062733,
@@ -68,6 +72,7 @@ GET /api/repo-scan/{scanId}
 Returns high-level metrics for a single scanned repository.
 
 **Response:**
+
 ```json
 {
   "user": "example-user",
@@ -80,13 +85,36 @@ Returns high-level metrics for a single scanned repository.
   "qualityGatePassed": true,
   "measures": {
     "bugs": { "metric": "bugs", "value": "7", "bestValue": false },
-    "reliability_rating": { "metric": "reliability_rating", "value": "2.0", "bestValue": false },
-    "code_smells": { "metric": "code_smells", "value": "138", "bestValue": false },
-    "security_rating": { "metric": "security_rating", "value": "1.0", "bestValue": true },
-    "vulnerabilities": { "metric": "vulnerabilities", "value": "0", "bestValue": true },
+    "reliability_rating": {
+      "metric": "reliability_rating",
+      "value": "2.0",
+      "bestValue": false
+    },
+    "code_smells": {
+      "metric": "code_smells",
+      "value": "138",
+      "bestValue": false
+    },
+    "security_rating": {
+      "metric": "security_rating",
+      "value": "1.0",
+      "bestValue": true
+    },
+    "vulnerabilities": {
+      "metric": "vulnerabilities",
+      "value": "0",
+      "bestValue": true
+    },
     "ncloc": { "metric": "ncloc", "value": "27476" },
-    "ncloc_language_distribution": { "metric": "ncloc_language_distribution", "value": "css=98;js=567;ts=26811" },
-    "sqale_rating": { "metric": "sqale_rating", "value": "1.0", "bestValue": true }
+    "ncloc_language_distribution": {
+      "metric": "ncloc_language_distribution",
+      "value": "css=98;js=567;ts=26811"
+    },
+    "sqale_rating": {
+      "metric": "sqale_rating",
+      "value": "1.0",
+      "bestValue": true
+    }
   },
   "langs": [
     { "ncloc": 26811, "name": "TypeScript" },
@@ -133,11 +161,13 @@ GET /api/repo-scan/{scanId}/issues?p={page}&ps={pageSize}
 | `facets` | Request facet aggregations | `tags,impactSeverities,types` |
 
 #### All Issues (paginated)
+
 ```
 GET /api/repo-scan/FfCX1JPrp3vuMbZEmeIQ/issues?p=1&ps=10
 ```
 
 #### Filter by Type
+
 ```
 GET /api/repo-scan/{scanId}/issues?p=1&ps=10&types=BUG
 GET /api/repo-scan/{scanId}/issues?p=1&ps=10&types=CODE_SMELL
@@ -145,11 +175,13 @@ GET /api/repo-scan/{scanId}/issues?p=1&ps=10&types=VULNERABILITY
 ```
 
 #### With Facets (for summary counts)
+
 ```
 GET /api/repo-scan/{scanId}/issues?p=1&ps=1&facets=tags,impactSeverities,types
 ```
 
 **Response:**
+
 ```json
 {
   "total": 145,
@@ -199,6 +231,7 @@ GET /api/repo-scan/{scanId}/issues?p=1&ps=1&facets=tags,impactSeverities,types
 | `textRange` | Exact location: `startLine`, `endLine`, `startOffset`, `endOffset` |
 
 **Facet Response (when requested):**
+
 ```json
 "facets": [
   {
@@ -238,6 +271,7 @@ GET /api/repo-scan/{scanId}/code?path={filePath}&revision={commitSha}
 Returns the raw source code of a file at a specific revision.
 
 **Example:**
+
 ```
 GET /api/repo-scan/FfCX1JPrp3vuMbZEmeIQ/code?path=jest.setup.js&revision=0fb667572cef7b3c96513894099aedab004cd43d
 ```
@@ -274,6 +308,7 @@ User Profile Page
 ## Proposed App Architecture
 
 ### Goal
+
 Download all bugs, code smells, and vulnerabilities from every scanned repo for a given user.
 
 ### Step 1: Discover Scan IDs
@@ -281,10 +316,12 @@ Download all bugs, code smells, and vulnerabilities from every scanned repo for 
 The profile page at `https://gitroll.io/profile/{userId}/repos` lists all repos. The scan IDs are embedded in the Next.js RSC payload or loaded dynamically. Two approaches:
 
 **Option A — Scrape the profile page:**
+
 - Fetch `https://gitroll.io/profile/{userId}/repos`
 - Parse the HTML/RSC data for `repo-scan/{scanId}` references
 
 **Option B — Know scan IDs externally:**
+
 - If you control the repos, you may already know the scan IDs
 - Or use the GitHub repo node IDs (the `rid` field) as a reference
 
@@ -307,9 +344,9 @@ async function downloadAllIssues(scanId: string, type?: string) {
 
   while (allIssues.length < total) {
     const url = new URL(`https://gitroll.io/api/repo-scan/${scanId}/issues`);
-    url.searchParams.set('p', String(page));
-    url.searchParams.set('ps', '100'); // max page size (test this)
-    if (type) url.searchParams.set('types', type);
+    url.searchParams.set("p", String(page));
+    url.searchParams.set("ps", "100"); // max page size (test this)
+    if (type) url.searchParams.set("types", type);
 
     const res = await fetch(url);
     const data = await res.json();
@@ -322,9 +359,9 @@ async function downloadAllIssues(scanId: string, type?: string) {
 }
 
 // Download by category
-const bugs = await downloadAllIssues(scanId, 'BUG');
-const codeSmells = await downloadAllIssues(scanId, 'CODE_SMELL');
-const vulns = await downloadAllIssues(scanId, 'VULNERABILITY');
+const bugs = await downloadAllIssues(scanId, "BUG");
+const codeSmells = await downloadAllIssues(scanId, "CODE_SMELL");
+const vulns = await downloadAllIssues(scanId, "VULNERABILITY");
 ```
 
 ### Step 4: (Optional) Fetch Source Code Context
@@ -334,9 +371,9 @@ For each issue, fetch the offending source code:
 ```typescript
 const { component, textRange } = issue;
 // component format: "{scanId}:{filePath}"
-const filePath = component.split(':').slice(1).join(':');
+const filePath = component.split(":").slice(1).join(":");
 const code = await fetch(
-  `https://gitroll.io/api/repo-scan/${scanId}/code?path=${filePath}&revision=${commitSha}`
+  `https://gitroll.io/api/repo-scan/${scanId}/code?path=${filePath}&revision=${commitSha}`,
 );
 ```
 
@@ -362,8 +399,8 @@ interface ScanSummary {
 interface Issue {
   scanId: string;
   filePath: string;
-  type: 'BUG' | 'CODE_SMELL' | 'VULNERABILITY';
-  severity: 'BLOCKER' | 'CRITICAL' | 'MAJOR' | 'MINOR' | 'INFO';
+  type: "BUG" | "CODE_SMELL" | "VULNERABILITY";
+  severity: "BLOCKER" | "CRITICAL" | "MAJOR" | "MINOR" | "INFO";
   message: string;
   tags: string[];
   line: number;
@@ -397,9 +434,9 @@ async function extractUserReport(userId: string) {
     const summary = await fetchRepoSummary(scanId);
 
     // Get all issues by type
-    const bugs = await downloadAllIssues(scanId, 'BUG');
-    const codeSmells = await downloadAllIssues(scanId, 'CODE_SMELL');
-    const vulns = await downloadAllIssues(scanId, 'VULNERABILITY');
+    const bugs = await downloadAllIssues(scanId, "BUG");
+    const codeSmells = await downloadAllIssues(scanId, "CODE_SMELL");
+    const vulns = await downloadAllIssues(scanId, "VULNERABILITY");
 
     reports.push({
       summary,

@@ -44,7 +44,9 @@ async function gh(path, token, opts = {}) {
 }
 
 async function findExistingIssue(owner, repo, title, token) {
-  const q = encodeURIComponent(`repo:${owner}/${repo} in:title "${title}" type:issue`);
+  const q = encodeURIComponent(
+    `repo:${owner}/${repo} in:title "${title}" type:issue`,
+  );
   const data = await gh(`/search/issues?q=${q}`, token);
   return data.items?.find((i) => i.title === title) || null;
 }
@@ -167,21 +169,21 @@ function makeSummaryIssue(report) {
     sections.push(
       `### Bugs: ${m.bugs}`,
       `- Reliability Rating: ${m.reliabilityRating}/5`,
-      ""
+      "",
     );
   }
   if (m.codeSmells > 0) {
     sections.push(
       `### Code Smells: ${m.codeSmells}`,
       `- Maintainability Rating: ${m.sqaleRating}/5`,
-      ""
+      "",
     );
   }
   if (m.vulnerabilities > 0) {
     sections.push(
       `### Vulnerabilities: ${m.vulnerabilities}`,
       `- Security Rating: ${m.securityRating}/5`,
-      ""
+      "",
     );
   }
 
@@ -215,11 +217,13 @@ async function main() {
 
   const reportsDir = join(process.cwd(), "reports");
   const files = readdirSync(reportsDir).filter(
-    (f) => f.endsWith(".json") && f !== "_index.json"
+    (f) => f.endsWith(".json") && f !== "_index.json",
   );
 
   if (files.length === 0) {
-    console.error("No report files found in reports/. Run export-reports.mjs first.");
+    console.error(
+      "No report files found in reports/. Run export-reports.mjs first.",
+    );
     process.exit(1);
   }
 
@@ -255,11 +259,16 @@ async function main() {
 
       try {
         const result = await createOrUpdate(
-          owner, repo, title, body,
+          owner,
+          repo,
+          title,
+          body,
           ["gitroll", "code-quality"],
-          token
+          token,
         );
-        console.log(`    ${result.updated ? "updated" : "created"}: ${result.url}`);
+        console.log(
+          `    ${result.updated ? "updated" : "created"}: ${result.url}`,
+        );
       } catch (e) {
         console.error(`    FAILED: ${e.message}`);
       }
@@ -298,11 +307,16 @@ async function main() {
     for (const task of tasks) {
       try {
         const result = await createOrUpdate(
-          owner, repo, task.title, task.body,
+          owner,
+          repo,
+          task.title,
+          task.body,
           task.labels,
-          token
+          token,
         );
-        console.log(`    ${result.updated ? "updated" : "created"}: ${result.url}`);
+        console.log(
+          `    ${result.updated ? "updated" : "created"}: ${result.url}`,
+        );
       } catch (e) {
         console.error(`    FAILED: ${e.message}`);
       }

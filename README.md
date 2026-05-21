@@ -60,6 +60,7 @@ node create-issues.mjs my-repo    # Filter to repos matching "my-repo"
 ```
 
 For each repo:
+
 - **Detailed findings** → 1 issue per category (bugs, code smells, vulnerabilities) with checkboxes grouped by file
 - **Summary only** → 1 combined issue with metric counts
 
@@ -88,10 +89,10 @@ Title: [GitRoll] 122 Code Smells Found
 
 ## Troubleshooting
 
-| Problem | Fix |
-|---------|-----|
-| `0 scan IDs found` | Pass scan IDs manually as arguments to `export-reports.mjs` |
-| `HTTP 429` | Rate limited — wait and retry |
-| GitHub `403` | Token needs `repo` scope |
-| Issues have no details | Older GitRoll scans only have summary metrics, not per-issue breakdowns |
-| OAuth callback error | Make sure callback URL matches exactly (`http://localhost:5188/api/auth/callback/github`) in GitHub OAuth app settings |
+| Problem                | Fix                                                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `0 scan IDs found`     | Pass scan IDs manually as arguments to `export-reports.mjs`                                                            |
+| `HTTP 429`             | Rate limited — wait and retry                                                                                          |
+| GitHub `403`           | Token needs `repo` scope                                                                                               |
+| Issues have no details | Older GitRoll scans only have summary metrics, not per-issue breakdowns                                                |
+| OAuth callback error   | Make sure callback URL matches exactly (`http://localhost:5188/api/auth/callback/github`) in GitHub OAuth app settings |

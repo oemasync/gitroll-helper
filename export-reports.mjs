@@ -70,7 +70,8 @@ async function exportRepo(scanId, outDir) {
   await sleep(300);
   const vulnerabilities = await fetchAllIssues(scanId, "VULNERABILITY");
 
-  const hasDetails = bugs.length + codeSmells.length + vulnerabilities.length > 0;
+  const hasDetails =
+    bugs.length + codeSmells.length + vulnerabilities.length > 0;
 
   const report = {
     scanId,
@@ -87,7 +88,9 @@ async function exportRepo(scanId, outDir) {
       sqaleRating: parseFloat(m.sqale_rating?.value ?? "0"),
       ncloc: parseInt(m.ncloc?.value ?? "0"),
     },
-    detailStatus: hasDetails ? "available" : "unavailable (older scan - only summary metrics available)",
+    detailStatus: hasDetails
+      ? "available"
+      : "unavailable (older scan - only summary metrics available)",
     issues: {
       bugs,
       codeSmells,
@@ -95,8 +98,12 @@ async function exportRepo(scanId, outDir) {
     },
     totals: {
       bugs: hasDetails ? bugs.length : parseInt(m.bugs?.value ?? "0"),
-      codeSmells: hasDetails ? codeSmells.length : parseInt(m.code_smells?.value ?? "0"),
-      vulnerabilities: hasDetails ? vulnerabilities.length : parseInt(m.vulnerabilities?.value ?? "0"),
+      codeSmells: hasDetails
+        ? codeSmells.length
+        : parseInt(m.code_smells?.value ?? "0"),
+      vulnerabilities: hasDetails
+        ? vulnerabilities.length
+        : parseInt(m.vulnerabilities?.value ?? "0"),
     },
   };
 
@@ -118,7 +125,9 @@ async function fetchScanIds(userId) {
   const res = await fetch(`https://gitroll.io/profile/${userId}`);
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching profile page`);
   const html = await res.text();
-  const matches = html.matchAll(/taskId[^A-Za-z0-9]{0,10}([A-Za-z0-9]{15,25})/g);
+  const matches = html.matchAll(
+    /taskId[^A-Za-z0-9]{0,10}([A-Za-z0-9]{15,25})/g,
+  );
   const ids = [...new Set([...matches].map((m) => m[1]))];
   console.log(`  Found ${ids.length} scan IDs`);
   return ids;
@@ -130,7 +139,9 @@ async function main() {
   const userId = process.env.GITROLL_USER_ID;
   if (!userId) {
     console.error("Error: GITROLL_USER_ID not set in .env or environment.");
-    console.error("  Set it to the ID from your profile URL: gitroll.io/profile/<ID>");
+    console.error(
+      "  Set it to the ID from your profile URL: gitroll.io/profile/<ID>",
+    );
     process.exit(1);
   }
 
@@ -172,7 +183,7 @@ async function main() {
 
   const withDetails = index.filter((r) => r.details === "available").length;
   const summaryOnly = index.filter(
-    (r) => r.details && r.details.startsWith("unavailable")
+    (r) => r.details && r.details.startsWith("unavailable"),
   ).length;
 
   writeFileSync(
@@ -186,8 +197,8 @@ async function main() {
         repos: index,
       },
       null,
-      2
-    )
+      2,
+    ),
   );
 
   console.log(`\nDone. Reports in ${outDir}/`);
