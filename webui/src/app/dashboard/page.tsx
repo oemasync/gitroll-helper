@@ -16,8 +16,6 @@ import {
   Sparkles,
   LayoutGrid,
   List,
-  Star,
-  GitFork,
 } from "lucide-react";
 
 interface RepoMetrics {
@@ -421,17 +419,14 @@ export default function Dashboard() {
   );
 }
 
-function StatCard({
-  label,
-  value,
-  icon,
-  color,
-}: {
-  label: string;
-  value: number | string;
-  icon: React.ReactNode;
-  color?: string;
-}) {
+interface StatCardProps {
+  readonly label: string;
+  readonly value: number | string;
+  readonly icon: React.ReactNode;
+  readonly color?: string;
+}
+
+function StatCard({ label, value, icon, color }: StatCardProps) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
       <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
@@ -445,15 +440,13 @@ function StatCard({
   );
 }
 
-function MetricPill({
-  icon,
-  value,
-  color,
-}: {
-  icon: React.ReactNode;
-  value: number;
-  color: string;
-}) {
+interface MetricPillProps {
+  readonly icon: React.ReactNode;
+  readonly value: number;
+  readonly color: string;
+}
+
+function MetricPill({ icon, value, color }: MetricPillProps) {
   return (
     <span
       className={`inline-flex items-center gap-1 ${value > 0 ? color : "text-muted-foreground"}`}
@@ -464,19 +457,21 @@ function MetricPill({
   );
 }
 
+interface FilterButtonProps {
+  readonly active: boolean;
+  readonly onClick: () => void;
+  readonly icon: React.ReactNode;
+  readonly label: string;
+  readonly count?: number;
+}
+
 function FilterButton({
   active,
   onClick,
   icon,
   label,
   count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  count?: number;
-}) {
+}: FilterButtonProps) {
   return (
     <button
       onClick={onClick}
