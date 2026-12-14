@@ -118,7 +118,7 @@ function formatFindings(findings) {
 function makeBugIssue(report) {
   const n = report.issues.bugs.length;
   return [
-    `## ${n} Bug${n !== 1 ? "s" : ""} Found`,
+    `## ${n} Bug${plural(n, "", "s")} Found`,
     "",
     `| Metric | Value |`,
     `|--------|-------|`,
@@ -138,7 +138,7 @@ function makeBugIssue(report) {
 function makeCodeSmellIssue(report) {
   const n = report.issues.codeSmells.length;
   return [
-    `## ${n} Code Smell${n !== 1 ? "s" : ""} Found`,
+    `## ${n} Code Smell${plural(n, "", "s")} Found`,
     "",
     `| Metric | Value |`,
     `|--------|-------|`,
@@ -158,7 +158,7 @@ function makeCodeSmellIssue(report) {
 function makeVulnIssue(report) {
   const n = report.issues.vulnerabilities.length;
   return [
-    `## ${n} Vulnerabilit${n !== 1 ? "ies" : "y"} Found`,
+    `## ${n} Vulnerabilit${plural(n, "y", "ies")} Found`,
     "",
     `| Metric | Value |`,
     `|--------|-------|`,
