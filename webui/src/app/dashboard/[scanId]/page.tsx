@@ -8,11 +8,9 @@ import {
   Wind,
   ShieldAlert,
   CheckCircle2,
-  XCircle,
   ExternalLink,
   Loader2,
   FileCode,
-  Star,
 } from "lucide-react";
 
 interface Issue {
@@ -241,9 +239,9 @@ export default function RepoDetail() {
                       </span>
                     </div>
                     <div className="divide-y divide-border">
-                      {items.map((issue, i) => (
+                      {items.map((issue) => (
                         <div
-                          key={i}
+                          key={`${issue.component}:${issue.textRange?.startLine ?? ""}:${issue.textRange?.endLine ?? ""}:${issue.message}`}
                           className="px-4 py-3 flex items-start gap-3"
                         >
                           <SeverityBadge severity={issue.severity} />
@@ -309,19 +307,15 @@ function groupByFile(issues: Issue[]) {
   return Object.entries(map).map(([file, items]) => ({ file, items }));
 }
 
-function MetricCard({
-  label,
-  value,
-  pass,
-  warn,
-  danger,
-}: {
-  label: string;
-  value: string | number;
-  pass?: boolean;
-  warn?: boolean;
-  danger?: boolean;
-}) {
+interface MetricCardProps {
+  readonly label: string;
+  readonly value: string | number;
+  readonly pass?: boolean;
+  readonly warn?: boolean;
+  readonly danger?: boolean;
+}
+
+function MetricCard({ label, value, pass, warn, danger }: MetricCardProps) {
   let color = "text-foreground";
   if (pass === true) color = "text-success";
   if (pass === false) color = "text-danger";
@@ -336,7 +330,11 @@ function MetricCard({
   );
 }
 
-function SeverityBadge({ severity }: { severity: string }) {
+interface SeverityBadgeProps {
+  readonly severity: string;
+}
+
+function SeverityBadge({ severity }: SeverityBadgeProps) {
   const styles: Record<string, string> = {
     BLOCKER: "bg-danger/20 text-danger",
     CRITICAL: "bg-danger/15 text-danger",
@@ -353,6 +351,15 @@ function SeverityBadge({ severity }: { severity: string }) {
   );
 }
 
+interface TabButtonProps {
+  readonly active: boolean;
+  readonly onClick: () => void;
+  readonly icon: React.ReactNode;
+  readonly label: string;
+  readonly count: number;
+  readonly color: string;
+}
+
 function TabButton({
   active,
   onClick,
@@ -360,14 +367,7 @@ function TabButton({
   label,
   count,
   color,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  count: number;
-  color: string;
-}) {
+}: TabButtonProps) {
   return (
     <button
       onClick={onClick}
