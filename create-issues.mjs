@@ -77,24 +77,38 @@ async function createOrUpdate(owner, repo, title, body, labels, token) {
 
 // ── Issue formatters ────────────────────────────────────────
 
-function formatFindings(findings) {
+function formatLocation(textRange) {
+  if (!textRange) return "";
+  let loc = `L${textRange.startLine}`;
+  if (textRange.startLine !== textRange.endLine) {
+    loc += `-${textRange.endLine}`;
+  }
+  return loc;
+}
+
+function formatFindingLine(f) {
+  const loc = formatLocation(f.textRange);
+  const sev = f.severity || "INFO";
+  const tags = f.tags?.length ? ` \`${f.tags.join("`, `")}\`` : "";
+  return `- [ ] **${sev}** ${loc} — ${f.message}${tags}`;
+}
+
+function groupFindingsByFile(findings) {
   const byFile = {};
   for (const f of findings) {
     const file = f.component?.split(":").slice(1).join(":") || "unknown";
     if (!byFile[file]) byFile[file] = [];
     byFile[file].push(f);
   }
+  return byFile;
+}
 
+function formatFindings(findings) {
   const lines = [];
-  for (const [file, items] of Object.entries(byFile)) {
+  for (const [file, items] of Object.entries(groupFindingsByFile(findings))) {
     lines.push(`### \`${file}\``);
     for (const f of items) {
-      const loc = f.textRange
-        ? `L${f.textRange.startLine}${f.textRange.startLine !== f.textRange.endLine ? "-" + f.textRange.endLine : ""}`
-        : "";
-      const sev = f.severity || "INFO";
-      const tags = f.tags?.length ? ` \`${f.tags.join("`, `")}\`` : "";
-      lines.push(`- [ ] **${sev}** ${loc} — ${f.message}${tags}`);
+      lines.push(formatFindingLine(f));
     }
     lines.push("");
   }
@@ -206,6 +220,109 @@ function makeSummaryIssue(report) {
 
 // ── Main ────────────────────────────────────────────────────
 
+function plural(count, singular, pluralForm) {
+  return count !== 1 ? pluralForm : singular;
+}
+
+function summaryTask(report, bugCount, smellCount, vulnCount) {
+  const body = makeSummaryIssue(report);
+  if (!body) return null;
+  const title = `[GitRoll] Scan Results: ${bugCount} bugs, ${smellCount} code smells, ${vulnCount} vulnerabilities`;
+  return { title, body, labels: ["gitroll", "code-quality"] };
+}
+
+const CATEGORY_TASKS = [
+  {
+    key: "bugs",
+    countKey: "bugs",
+    title: (n) => `[GitRoll] ${n} Bug${plural(n, "", "s")} Found`,
+    labels: ["gitroll", "bug"],
+    makeBody: makeBugIssue,
+  },
+  {
+    key: "codeSmells",
+    countKey: "codeSmells",
+    title: (n) => `[GitRoll] ${n} Code Smell${plural(n, "", "s")} Found`,
+    labels: ["gitroll", "code-smell"],
+    makeBody: makeCodeSmellIssue,
+  },
+  {
+    key: "vulnerabilities",
+    countKey: "vulnerabilities",
+    title: (n) => `[GitRoll] ${n} Vulnerabilit${plural(n, "y", "ies")} Found`,
+    labels: ["gitroll", "security"],
+    makeBody: makeVulnIssue,
+  },
+];
+
+function buildTasks(report, totals) {
+  const tasks = [];
+  for (const spec of CATEGORY_TASKS) {
+    const count = totals[spec.countKey];
+    if (count > 0) {
+      tasks.push({
+        title: spec.title(count),
+        body: spec.makeBody(report),
+        labels: spec.labels,
+      });
+    }
+  }
+  return tasks;
+}
+
+async function processSummaryOnly(report, totals, token) {
+  const task = summaryTask(
+    report,
+    totals.bugs,
+    totals.codeSmells,
+    totals.vulnerabilities,
+  );
+  if (!task) return;
+  await submitTask(report.repo, task, token);
+  await sleep(1500);
+}
+
+async function submitTask(repoSlug, task, token) {
+  const [owner, repo] = repoSlug.split("/");
+  try {
+    const result = await createOrUpdate(
+      owner,
+      repo,
+      task.title,
+      task.body,
+      task.labels,
+      token,
+    );
+    console.log(`    ${result.updated ? "updated" : "created"}: ${result.url}`);
+  } catch (e) {
+    console.error(`    FAILED: ${e.message}`);
+  }
+}
+
+async function processReport(report, token) {
+  const totals = {
+    bugs: report.totals.bugs,
+    codeSmells: report.totals.codeSmells,
+    vulnerabilities: report.totals.vulnerabilities,
+  };
+  const totalIssues = totals.bugs + totals.codeSmells + totals.vulnerabilities;
+  if (totalIssues === 0) {
+    console.log(`  ${report.repo} — clean, skipping`);
+    return;
+  }
+  console.log(
+    `  ${report.repo} (${totals.bugs}B ${totals.codeSmells}S ${totals.vulnerabilities}V)`,
+  );
+  if (report.detailStatus !== "available") {
+    await processSummaryOnly(report, totals, token);
+    return;
+  }
+  for (const task of buildTasks(report, totals)) {
+    await submitTask(report.repo, task, token);
+    await sleep(1500);
+  }
+}
+
 async function main() {
   loadEnv();
 
@@ -234,94 +351,11 @@ async function main() {
 
   for (const file of files) {
     const report = JSON.parse(readFileSync(join(reportsDir, file), "utf8"));
-    const [owner, repo] = report.repo.split("/");
 
     // Filter if args provided
     if (args.length > 0 && !args.some((a) => report.repo.includes(a))) continue;
 
-    const hasDetails = report.detailStatus === "available";
-    const bugCount = report.totals.bugs;
-    const smellCount = report.totals.codeSmells;
-    const vulnCount = report.totals.vulnerabilities;
-
-    if (bugCount + smellCount + vulnCount === 0) {
-      console.log(`  ${report.repo} — clean, skipping`);
-      continue;
-    }
-
-    console.log(`  ${report.repo} (${bugCount}B ${smellCount}S ${vulnCount}V)`);
-
-    if (!hasDetails) {
-      // Summary-only: one combined issue
-      const body = makeSummaryIssue(report);
-      if (!body) continue;
-      const title = `[GitRoll] Scan Results: ${bugCount} bugs, ${smellCount} code smells, ${vulnCount} vulnerabilities`;
-
-      try {
-        const result = await createOrUpdate(
-          owner,
-          repo,
-          title,
-          body,
-          ["gitroll", "code-quality"],
-          token,
-        );
-        console.log(
-          `    ${result.updated ? "updated" : "created"}: ${result.url}`,
-        );
-      } catch (e) {
-        console.error(`    FAILED: ${e.message}`);
-      }
-
-      await sleep(1500);
-      continue;
-    }
-
-    // Detailed: one issue per category
-    const tasks = [];
-
-    if (bugCount > 0) {
-      tasks.push({
-        title: `[GitRoll] ${bugCount} Bug${bugCount !== 1 ? "s" : ""} Found`,
-        body: makeBugIssue(report),
-        labels: ["gitroll", "bug"],
-      });
-    }
-
-    if (smellCount > 0) {
-      tasks.push({
-        title: `[GitRoll] ${smellCount} Code Smell${smellCount !== 1 ? "s" : ""} Found`,
-        body: makeCodeSmellIssue(report),
-        labels: ["gitroll", "code-smell"],
-      });
-    }
-
-    if (vulnCount > 0) {
-      tasks.push({
-        title: `[GitRoll] ${vulnCount} Vulnerabilit${vulnCount !== 1 ? "ies" : "y"} Found`,
-        body: makeVulnIssue(report),
-        labels: ["gitroll", "security"],
-      });
-    }
-
-    for (const task of tasks) {
-      try {
-        const result = await createOrUpdate(
-          owner,
-          repo,
-          task.title,
-          task.body,
-          task.labels,
-          token,
-        );
-        console.log(
-          `    ${result.updated ? "updated" : "created"}: ${result.url}`,
-        );
-      } catch (e) {
-        console.error(`    FAILED: ${e.message}`);
-      }
-      await sleep(1500);
-    }
+    await processReport(report, token);
   }
 
   console.log("\nDone.");
