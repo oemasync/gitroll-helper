@@ -16,6 +16,44 @@ interface LogEntry {
   message: string;
 }
 
+interface ScanEvent {
+  type: string;
+  message?: string;
+  index?: number;
+  total?: number;
+  slug?: string;
+  scanId?: string;
+  repos?: unknown;
+  totalRepos?: number;
+}
+
+function logMarker(type: string): string {
+  if (type === "repo") return "+";
+  if (type === "skip") return "!";
+  return "·";
+}
+
+function logTextClass(type: string): string {
+  if (type === "error") return "text-danger";
+  if (type === "done") return "text-success";
+  if (type === "skip") return "text-muted-foreground";
+  return "text-foreground/80";
+}
+
+function LogMarker({ type }: { readonly type: string }) {
+  if (type === "done") {
+    return <CheckCircle2 className="w-3 h-3 text-success mt-0.5 shrink-0" />;
+  }
+  if (type === "error") {
+    return <AlertCircle className="w-3 h-3 text-danger mt-0.5 shrink-0" />;
+  }
+  return (
+    <span className="w-3 text-center text-muted-foreground mt-0.5 shrink-0">
+      {logMarker(type)}
+    </span>
+  );
+}
+
 export default function Home() {
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -32,6 +70,54 @@ export default function Home() {
 
   function addLog(type: LogEntry["type"], message: string) {
     setLogs((prev) => [...prev, { type, message, id: idRef.current++ }]);
+  }
+
+  function handleScanEvent(data: ScanEvent) {
+    if (data.type === "status") {
+      addLog("status", data.message ?? "");
+      return;
+    }
+    if (data.type === "repo") {
+      setProgress({ current: data.index ?? 0, total: data.total ?? 0 });
+      addLog("repo", `[${data.index}/${data.total}] ${data.slug}`);
+      return;
+    }
+    if (data.type === "skip") {
+      addLog(
+        "skip",
+        `[${data.index}/${data.total}] ${data.scanId} — ${data.message}`,
+      );
+      return;
+    }
+    if (data.type === "error" && !data.repos) {
+      addLog("error", data.message ?? "");
+      setError(data.message ?? "");
+      return;
+    }
+    if (data.type === "done") {
+      addLog("done", `Done! ${data.totalRepos} repos loaded.`);
+      sessionStorage.setItem("gitroll-scan", JSON.stringify(data));
+      setTimeout(() => router.push("/dashboard"), 800);
+    }
+  }
+
+  async function consumeScanStream(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        handleScanEvent(JSON.parse(line.slice(6)) as ScanEvent);
+      }
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -54,41 +140,7 @@ export default function Home() {
       const reader = res.body?.getReader();
       if (!reader) throw new Error("No response stream");
 
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const data = JSON.parse(line.slice(6));
-
-          if (data.type === "status") {
-            addLog("status", data.message);
-          } else if (data.type === "repo") {
-            setProgress({ current: data.index, total: data.total });
-            addLog("repo", `[${data.index}/${data.total}] ${data.slug}`);
-          } else if (data.type === "skip") {
-            addLog(
-              "skip",
-              `[${data.index}/${data.total}] ${data.scanId} — ${data.message}`,
-            );
-          } else if (data.type === "error" && !data.repos) {
-            addLog("error", data.message);
-            setError(data.message);
-          } else if (data.type === "done") {
-            addLog("done", `Done! ${data.totalRepos} repos loaded.`);
-            sessionStorage.setItem("gitroll-scan", JSON.stringify(data));
-            setTimeout(() => router.push("/dashboard"), 800);
-          }
-        }
-      }
+      await consumeScanStream(reader);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setError(msg);
@@ -180,30 +232,8 @@ export default function Home() {
             >
               {logs.map((log) => (
                 <div key={log.id} className="flex items-start gap-1.5">
-                  {log.type === "done" ? (
-                    <CheckCircle2 className="w-3 h-3 text-success mt-0.5 shrink-0" />
-                  ) : log.type === "error" ? (
-                    <AlertCircle className="w-3 h-3 text-danger mt-0.5 shrink-0" />
-                  ) : (
-                    <span className="w-3 text-center text-muted-foreground mt-0.5 shrink-0">
-                      {log.type === "repo"
-                        ? "+"
-                        : log.type === "skip"
-                          ? "!"
-                          : "·"}
-                    </span>
-                  )}
-                  <span
-                    className={
-                      log.type === "error"
-                        ? "text-danger"
-                        : log.type === "done"
-                          ? "text-success"
-                          : log.type === "skip"
-                            ? "text-muted-foreground"
-                            : "text-foreground/80"
-                    }
-                  >
+                  <LogMarker type={log.type} />
+                  <span className={logTextClass(log.type)}>
                     {log.message}
                   </span>
                 </div>
