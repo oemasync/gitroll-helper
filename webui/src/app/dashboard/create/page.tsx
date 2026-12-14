@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { signIn, useSession } from "next-auth/react";
-import { SessionProvider } from "next-auth/react";
+import { signIn, useSession, SessionProvider } from "next-auth/react";
 import {
   ArrowLeft,
   Play,
@@ -46,6 +45,38 @@ interface LogEntry {
   url?: string;
 }
 
+function logLineClass(type: string): string {
+  if (type === "error") return "text-danger";
+  if (type === "created") return "text-success";
+  if (type === "updated") return "text-info";
+  if (type === "skip") return "text-muted-foreground";
+  if (type === "done") return "text-success font-bold";
+  return "text-foreground/80";
+}
+
+function categoryLabel(category: string): string {
+  if (category === "bugs") return "bugs";
+  if (category === "codeSmells") return "code smells";
+  return "vulnerabilities";
+}
+
+function emptyIssues() {
+  return { bugs: [], codeSmells: [], vulnerabilities: [] };
+}
+
+interface StreamEvent {
+  type: string;
+  repo?: string;
+  category?: string;
+  reason?: string;
+  error?: string;
+  url?: string;
+  totalCreated?: number;
+  totalUpdated?: number;
+  totalSkipped?: number;
+  totalFailed?: number;
+}
+
 export default function CreateIssuesPage() {
   return (
     <SessionProvider>
@@ -56,7 +87,7 @@ export default function CreateIssuesPage() {
 
 function CreateIssuesInner() {
   const router = useRouter();
-  const { data: session, status } = useSession();
+  const { data: session } = useSession();
   const [repos, setRepos] = useState<Repo[]>([]);
   const [selectedRepos, setSelectedRepos] = useState<Set<string>>(new Set());
   const [categories, setCategories] = useState<Set<string>>(
@@ -96,6 +127,89 @@ function CreateIssuesInner() {
     setLogs((prev) => [...prev, { ...entry, id: idRef.current++ }]);
   }
 
+  async function fetchRepoDetail(repo: Repo): Promise<Repo> {
+    addLog({ type: "info", message: `  Fetching ${repo.slug}...` });
+    try {
+      const res = await fetch(`/api/repos/${repo.scanId}`);
+      if (!res.ok) return repo;
+      const detail = await res.json();
+      return { ...repo, issues: detail.issues };
+    } catch {
+      return repo;
+    }
+  }
+
+  async function fetchDetailedRepos(list: Repo[]): Promise<Repo[]> {
+    const detailed: Repo[] = [];
+    for (const repo of list) {
+      detailed.push(await fetchRepoDetail(repo));
+    }
+    return detailed;
+  }
+
+  function handleStreamEvent(data: StreamEvent) {
+    if (data.type === "done") {
+      setSummary({
+        created: data.totalCreated ?? 0,
+        updated: data.totalUpdated ?? 0,
+        skipped: data.totalSkipped ?? 0,
+        failed: data.totalFailed ?? 0,
+      });
+      addLog({
+        type: "done",
+        message: `\nDone! Created: ${data.totalCreated} | Updated: ${data.totalUpdated} | Skipped: ${data.totalSkipped} | Failed: ${data.totalFailed}`,
+      });
+      return;
+    }
+    if (data.type === "skip") {
+      addLog({
+        type: "skip",
+        repo: data.repo,
+        category: data.category,
+        message: `  ${data.repo} [${data.category}] — skipped (${data.reason})`,
+      });
+      return;
+    }
+    if (data.type === "error") {
+      addLog({
+        type: "error",
+        repo: data.repo,
+        category: data.category,
+        message: `  ${data.repo} [${data.category}] — FAILED: ${data.error}`,
+      });
+      return;
+    }
+    addLog({
+      type: data.type as LogEntry["type"],
+      repo: data.repo,
+      category: data.category,
+      message: `  ${data.repo} [${categoryLabel(data.category ?? "")}] — ${data.type}`,
+      url: data.url,
+    });
+  }
+
+  async function consumeCreateStream(res: Response): Promise<void> {
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error("No response stream");
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        handleStreamEvent(JSON.parse(line.slice(6)) as StreamEvent);
+      }
+    }
+  }
+
   async function handleRun() {
     if (running || !session?.accessToken) return;
     setRunning(true);
@@ -108,23 +222,8 @@ function CreateIssuesInner() {
       message: `Fetching issue details for ${selectedRepos.size} repos...`,
     });
 
-    const detailedRepos: Repo[] = [];
     const selectedReposList = repos.filter((r) => selectedRepos.has(r.scanId));
-
-    for (const repo of selectedReposList) {
-      try {
-        addLog({ type: "info", message: `  Fetching ${repo.slug}...` });
-        const res = await fetch(`/api/repos/${repo.scanId}`);
-        if (res.ok) {
-          const detail = await res.json();
-          detailedRepos.push({ ...repo, issues: detail.issues });
-        } else {
-          detailedRepos.push(repo);
-        }
-      } catch {
-        detailedRepos.push(repo);
-      }
-    }
+    const detailedRepos = await fetchDetailedRepos(selectedReposList);
 
     addLog({
       type: "info",
@@ -140,77 +239,14 @@ function CreateIssuesInner() {
         body: JSON.stringify({
           repos: detailedRepos.map((r) => ({
             slug: r.slug,
-            issues: r.issues ?? {
-              bugs: [],
-              codeSmells: [],
-              vulnerabilities: [],
-            },
+            issues: r.issues ?? emptyIssues(),
             metrics: r.metrics,
           })),
           categories: cats,
         }),
       });
 
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("No response stream");
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            const data = JSON.parse(line.slice(6));
-            if (data.type === "done") {
-              setSummary({
-                created: data.totalCreated,
-                updated: data.totalUpdated,
-                skipped: data.totalSkipped,
-                failed: data.totalFailed,
-              });
-              addLog({
-                type: "done",
-                message: `\nDone! Created: ${data.totalCreated} | Updated: ${data.totalUpdated} | Skipped: ${data.totalSkipped} | Failed: ${data.totalFailed}`,
-              });
-            } else if (data.type === "skip") {
-              addLog({
-                type: "skip",
-                repo: data.repo,
-                category: data.category,
-                message: `  ${data.repo} [${data.category}] — skipped (${data.reason})`,
-              });
-            } else if (data.type === "error") {
-              addLog({
-                type: "error",
-                repo: data.repo,
-                category: data.category,
-                message: `  ${data.repo} [${data.category}] — FAILED: ${data.error}`,
-              });
-            } else {
-              const catLabel =
-                data.category === "bugs"
-                  ? "bugs"
-                  : data.category === "codeSmells"
-                    ? "code smells"
-                    : "vulnerabilities";
-              addLog({
-                type: data.type,
-                repo: data.repo,
-                category: data.category,
-                message: `  ${data.repo} [${catLabel}] — ${data.type}`,
-                url: data.url,
-              });
-            }
-          }
-        }
-      }
+      await consumeCreateStream(res);
     } catch (err) {
       addLog({
         type: "error",
@@ -385,9 +421,11 @@ function CreateIssuesInner() {
                     />
                     <span className="flex-1 truncate">{repo.slug}</span>
                     <span className="text-xs text-muted-foreground">
-                      {repo.metrics.bugs +
-                        repo.metrics.codeSmells +
-                        repo.metrics.vulnerabilities}
+                      {repoHasMetrics(repo)
+                        ? repo.metrics.bugs +
+                          repo.metrics.codeSmells +
+                          repo.metrics.vulnerabilities
+                        : 0}
                     </span>
                   </label>
                 ))}
@@ -421,21 +459,7 @@ function CreateIssuesInner() {
                     className="log-line flex items-start gap-2 py-0.5"
                   >
                     <LogIcon type={log.type} />
-                    <span
-                      className={
-                        log.type === "error"
-                          ? "text-danger"
-                          : log.type === "created"
-                            ? "text-success"
-                            : log.type === "updated"
-                              ? "text-info"
-                              : log.type === "skip"
-                                ? "text-muted-foreground"
-                                : log.type === "done"
-                                  ? "text-success font-bold"
-                                  : "text-foreground/80"
-                      }
-                    >
+                    <span className={logLineClass(log.type)}>
                       {log.message}
                     </span>
                     {log.url && (
@@ -484,12 +508,17 @@ function CreateIssuesInner() {
   );
 }
 
-function LogIcon({ type }: { type: string }) {
+function repoHasMetrics(repo: Repo): boolean {
+  return (
+    repo.metrics.bugs + repo.metrics.codeSmells + repo.metrics.vulnerabilities >
+    0
+  );
+}
+
+function logIconForType(type: string) {
   switch (type) {
     case "created":
-      return (
-        <CheckCircle2 className="w-3.5 h-3.5 text-success mt-0.5 shrink-0" />
-      );
+      return <CheckCircle2 className="w-3.5 h-3.5 text-success mt-0.5 shrink-0" />;
     case "updated":
       return <CheckCircle2 className="w-3.5 h-3.5 text-info mt-0.5 shrink-0" />;
     case "error":
@@ -499,9 +528,7 @@ function LogIcon({ type }: { type: string }) {
         <AlertCircle className="w-3.5 h-3.5 text-muted-foreground mt-0.5 shrink-0" />
       );
     case "done":
-      return (
-        <CheckCircle2 className="w-3.5 h-3.5 text-success mt-0.5 shrink-0" />
-      );
+      return <CheckCircle2 className="w-3.5 h-3.5 text-success mt-0.5 shrink-0" />;
     default:
       return (
         <span className="w-3.5 h-3.5 text-muted-foreground mt-0.5 shrink-0">
@@ -511,15 +538,21 @@ function LogIcon({ type }: { type: string }) {
   }
 }
 
-function SummaryCard({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: number;
-  color: string;
-}) {
+interface LogIconProps {
+  readonly type: string;
+}
+
+function LogIcon({ type }: LogIconProps) {
+  return logIconForType(type);
+}
+
+interface SummaryCardProps {
+  readonly label: string;
+  readonly value: number;
+  readonly color: string;
+}
+
+function SummaryCard({ label, value, color }: SummaryCardProps) {
   return (
     <div className="rounded-lg border border-border bg-card p-3 text-center">
       <div className={`text-2xl font-bold ${color}`}>{value}</div>
@@ -528,19 +561,21 @@ function SummaryCard({
   );
 }
 
+interface CategoryToggleProps {
+  readonly active: boolean;
+  readonly onToggle: () => void;
+  readonly icon: React.ReactNode;
+  readonly label: string;
+  readonly color: string;
+}
+
 function CategoryToggle({
   active,
   onToggle,
   icon,
   label,
   color,
-}: {
-  active: boolean;
-  onToggle: () => void;
-  icon: React.ReactNode;
-  label: string;
-  color: string;
-}) {
+}: CategoryToggleProps) {
   return (
     <label className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-muted cursor-pointer">
       <input
